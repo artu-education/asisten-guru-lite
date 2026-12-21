@@ -1,0 +1,65 @@
+name: Bangun dan terbitkan Asisten Guru Lite
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak kode
+        run: unzip -q app-lite.zip -d src
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Versi Flutter
+        run: flutter --version
+
+      - name: Ambil paket
+        working-directory: src/app-lite
+        run: flutter pub get
+
+      - name: Analisis kode
+        working-directory: src/app-lite
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Bangun web
+        working-directory: src/app-lite
+        run: flutter build web --release --no-web-resources-cdn --base-href "/${{ github.event.repository.name }}/"
+
+      - name: Pasang service worker offline
+        working-directory: src/app-lite
+        run: |
+          sed "s/__BUILD__/${GITHUB_RUN_ID}/" web/sw_lite.js > build/web/flutter_service_worker.js
+          grep -c "CACHE = " build/web/flutter_service_worker.js
+          ls build/web build/web/canvaskit | head -40
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/app-lite/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
